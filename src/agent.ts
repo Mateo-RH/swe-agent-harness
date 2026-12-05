@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import type { Interface } from "node:readline";
 import Anthropic from "@anthropic-ai/sdk";
 
 const systemPrompt = `You are a coding assistant running in a terminal. You have three tools:
@@ -69,7 +70,8 @@ export const client = new Anthropic();
 //       ▼
 //   (loop back to "call model")
 export async function agentLoop(
-  messages: Anthropic.MessageParam[]
+  messages: Anthropic.MessageParam[],
+  rl: Interface
 ): Promise<void> {
   while (true) {
     const resp = await client.messages.create({
@@ -88,7 +90,8 @@ export async function agentLoop(
           console.log(block.text);
           break;
         case "tool_use": {
-          const [res, isErr] = executeTool(
+          const [res, isErr] = await executeTool(
+            rl,
             block.name,
             JSON.stringify(block.input)
           );
@@ -112,8 +115,16 @@ export async function agentLoop(
   }
 }
 
-function executeTool(name: string, rawInput: string): [string, boolean] {
+async function executeTool(
+  rl: Interface,
+  name: string,
+  rawInput: string
+): Promise<[string, boolean]> {
   console.log(`[tool] ${name} ${rawInput}\n`);
+  //Alternatively this could be per tool
+  if (!(await confirm(rl))) {
+    return ["user denied this tool call", true];
+  }
   try {
     switch (name) {
       case "bash": {
@@ -150,4 +161,12 @@ function executeTool(name: string, rawInput: string): [string, boolean] {
   } catch (err) {
     return [`error: ${err instanceof Error ? err.message : String(err)}`, true];
   }
+}
+
+function confirm(rl: Interface): Promise<boolean> {
+  return new Promise((resolve) => {
+    rl.question("Allow? [y/N] ", (answer) => {
+      resolve(/^y(es)?$/i.test(answer.trim()));
+    });
+  });
 }

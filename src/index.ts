@@ -16,8 +16,7 @@ for await (const line of rl) {
   }
 
   messages.push({ role: "user", content: [{ type: "text", text: userInput }] });
-  await agentLoop(messages);
-  console.log(JSON.stringify(messages));
+  await agentLoop(messages, rl);
 
   rl.prompt();
 }
