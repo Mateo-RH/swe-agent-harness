@@ -1,49 +1,59 @@
 import * as readline from "node:readline";
 import { stdin as input, stdout as output } from "node:process";
-import Anthropic from "@anthropic-ai/sdk";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import {
+  BlockToolResult,
+  BlockToolUse,
+  Message,
+  Provider,
+  Tool,
+} from "./provider.js";
+import { AntrophicProvider } from "./antrophic.js";
 
-const messages: Anthropic.MessageParam[] = [];
-const client = new Anthropic();
-
+const messages: Message[] = [];
 const systemPrompt = `You are a coding assistant running in a terminal. You have three tools:
 bash, read_file, write_file. Be concise.`;
+const provider: Provider = new AntrophicProvider(
+  "claude-opus-4-7",
+  8192,
+  systemPrompt
+);
 
-const tools: Anthropic.ToolUnion[] = [
+const tools: Tool[] = [
   {
     name: "bash",
     description: "Run a shell command and return its combined stdout/stderr.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         command: { type: "string", description: "The command to run." },
       },
-      required: ["command"],
     },
+    required: ["command"],
   },
   {
     name: "read_file",
     description: "Read the contents of a file at the given path.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "Filesystem path to read." },
       },
-      required: ["path"],
     },
+    required: ["path"],
   },
   {
     name: "write_file",
     description: "Write content to a file (creating or overwriting it).",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "Filesystem path to write." },
         content: { type: "string", description: "The bytes to write." },
       },
-      required: ["path", "content"],
     },
+    required: ["path", "content"],
   },
 ];
 
@@ -87,33 +97,24 @@ for await (const line of rl) {
 //       │
 //       ▼
 //   (loop back to "call model")
-async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {
+async function agentLoop(messages: Message[]): Promise<void> {
   while (true) {
-    const resp = await client.messages.create({
-      model: "claude-opus-4-7",
-      max_tokens: 8192,
-      system: [{ type: "text", text: systemPrompt }],
-      messages,
-      tools,
-    });
+    const resp = await provider.send(messages, tools);
     messages.push({ role: "assistant", content: resp.content });
 
-    const toolResults: Anthropic.ToolResultBlockParam[] = [];
+    const toolResults: BlockToolResult[] = [];
     for (const block of resp.content) {
       switch (block.type) {
         case "text":
           console.log(block.text);
           break;
-        case "tool_use": {
-          const [res, isErr] = await executeTool(
-            block.name,
-            JSON.stringify(block.input)
-          );
+        case "toolUse": {
+          const [toolResult, isError] = await executeTool(block);
           toolResults.push({
-            type: "tool_result",
-            tool_use_id: block.id,
-            content: res,
-            is_error: isErr,
+            type: "toolResult",
+            toolUseId: block.toolUseId,
+            toolResult: toolResult,
+            isError: isError,
           });
           break;
         }
@@ -122,26 +123,29 @@ async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {
       }
     }
 
-    if (resp.stop_reason !== "tool_use") return;
+    // Only a tool_use stop means the model is waiting on us to continue.
+    // Anything else (end_turn, max_tokens, refusal, ...) ends the turn:
+    // the model has finished, or calling it again wouldn't help.
+    // Looping anyway would send an empty user message.
+    if (!resp.awaitingToolResults) return;
 
-    // All results go back in one user message, then Claude continues.
     messages.push({ role: "user", content: toolResults });
   }
 }
 
-async function executeTool(
-  name: string,
-  rawInput: string
-): Promise<[string, boolean]> {
-  console.log(`[tool] ${name} ${rawInput}\n`);
+async function executeTool({
+  toolName,
+  toolInput,
+}: BlockToolUse): Promise<[string, boolean]> {
+  console.log(`[tool] ${toolName} ${JSON.stringify(toolInput)}\n`);
   //Alternatively this could be per tool
   if (!(await confirm())) {
     return ["user denied this tool call", true];
   }
   try {
-    switch (name) {
+    switch (toolName) {
       case "bash": {
-        const { command } = JSON.parse(rawInput) as { command: string };
+        const { command } = toolInput as { command: string };
         const res = spawnSync("sh", ["-c", `exec 2>&1\n${command}`], {
           encoding: "utf8",
           stdio: ["ignore", "pipe", "pipe"],
@@ -157,11 +161,11 @@ async function executeTool(
         return [out, false];
       }
       case "read_file": {
-        const { path } = JSON.parse(rawInput) as { path: string };
+        const { path } = toolInput as { path: string };
         return [readFileSync(path, "utf8"), false];
       }
       case "write_file": {
-        const { path, content } = JSON.parse(rawInput) as {
+        const { path, content } = toolInput as {
           path: string;
           content: string;
         };
@@ -169,7 +173,7 @@ async function executeTool(
         return [`wrote ${Buffer.byteLength(content)} bytes to ${path}`, false];
       }
       default:
-        return [`unknown tool: ${name}`, true];
+        return [`unknown tool: ${toolName}`, true];
     }
   } catch (err) {
     return [`error: ${err instanceof Error ? err.message : String(err)}`, true];
