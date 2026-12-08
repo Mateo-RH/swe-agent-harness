@@ -3,21 +3,34 @@ import { Message, Provider, Response, Tool } from "./provider.js";
 import Anthropic from "@anthropic-ai/sdk";
 
 export class AntrophicProvider implements Provider {
-  private model: Model;
+  private _model: Model;
   private maxTokens: number;
   private systemPrompt: string;
   private client: Anthropic;
+  public readonly availableModels = [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+  ];
 
   constructor(model: Model, maxTokens: number, systemPrompt: string) {
-    this.model = model;
+    this._model = model;
     this.maxTokens = maxTokens;
     this.systemPrompt = systemPrompt;
     this.client = new Anthropic();
   }
 
+  get model() {
+    return this._model;
+  }
+
+  set model(model: string) {
+    if (this.availableModels.includes(model)) this._model = model;
+  }
+
   async send(messages: Message[], tools: Tool[]): Promise<Response> {
     const resp = await this.client.messages.create({
-      model: this.model,
+      model: this._model,
       max_tokens: this.maxTokens,
       system: [{ type: "text", text: this.systemPrompt }],
       messages: this.toMessages(messages),

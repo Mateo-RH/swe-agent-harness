@@ -1,4 +1,6 @@
 export interface Provider {
+  model: string;
+  readonly availableModels?: string[];
   send: (messages: Message[], tools: Tool[]) => Promise<Response>;
 }
 

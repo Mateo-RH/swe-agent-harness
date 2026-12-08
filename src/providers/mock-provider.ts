@@ -17,8 +17,17 @@ export class MockProvider implements Provider {
   readonly calls: MockCall[] = [];
   private next = 0;
   private toolUseCounter = 0;
+  private _model = "mock";
 
   constructor(private readonly script?: Response[]) {}
+
+  get model() {
+    return this._model;
+  }
+
+  set model(model: string) {
+    this._model = model;
+  }
 
   async send(messages: Message[], tools: Tool[]): Promise<Response> {
     this.calls.push({ messages: structuredClone(messages), tools });

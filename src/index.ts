@@ -1,12 +1,63 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import * as readline from "node:readline";
+import { fileURLToPath } from "node:url";
 import { stdin as input, stdout as output } from "node:process";
 import { Message } from "./providers/provider.js";
-import { agentLoop } from "./agent.js";
+import { Agent } from "./agent.js";
 
+// <project root>/conversations, whether running from src/ (tsx) or dist/ (node).
+const CONVERSATIONS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "conversations"
+);
 const messages: Message[] = [];
+const commands: Record<
+  string,
+  {
+    description: string;
+    usage?: string;
+    run: (args: string) => void;
+  }
+> = {
+  help: {
+    description: "show available commands",
+    run: cmdHelp,
+  },
+  model: {
+    description: "show or change the model",
+    usage: "/model [name]",
+    run: cmdModel,
+  },
+  clear: {
+    description: "clear conversation history",
+    run: cmdClear,
+  },
+  tools: {
+    description: "list available tools",
+    run: cmdTools,
+  },
+  save: {
+    description: "save the conversation (default name: a timestamp)",
+    usage: "/save [name]",
+    run: cmdSave,
+  },
+  load: {
+    description: "replace the conversation with a saved one (default: latest)",
+    usage: "/load [name]",
+    run: cmdLoad,
+  },
+  exit: {
+    description: "exit the harness",
+    run: cmdExit,
+  },
+};
 
 // REPL loop: Read-Eval-Print-Loop
 const rl = readline.createInterface({ input, output, prompt: "> " });
+// const agent = new Agent("mock", rl);
+const agent = new Agent("antrophic", rl);
 rl.prompt();
 for await (const line of rl) {
   const userInput = line.trim();
@@ -14,9 +65,141 @@ for await (const line of rl) {
     rl.prompt();
     continue;
   }
+  if (line.startsWith("/")) {
+    runCommand(userInput);
+    rl.prompt();
+    continue;
+  }
 
   messages.push({ role: "user", content: [{ type: "text", text: userInput }] });
-  await agentLoop(messages, rl);
+  await agent.agentLoop(messages);
 
   rl.prompt();
+}
+
+function cmdHelp(): void {
+  for (const [name, c] of Object.entries(commands)) {
+    const usage = c.usage ?? `/${name}`;
+    console.log(`${usage.padEnd(16)} ${c.description}`);
+  }
+}
+
+function cmdModel(args: string): void {
+  if (args === "") {
+    console.log(`current: ${agent.provider.model}`);
+    if (agent.provider.availableModels) {
+      console.log("suggestions:");
+      for (const m of agent.provider.availableModels) console.log(`  ${m}`);
+    }
+    return;
+  }
+  agent.provider.model = args;
+}
+
+function cmdClear(): void {
+  messages.length = 0;
+  console.log("conversation cleared");
+}
+
+function cmdTools(): void {
+  for (const t of agent.tools) {
+    console.log(`${t.name.padEnd(12)} ${t.description}`);
+  }
+}
+
+function cmdSave(args: string): void {
+  // e.g. 2026-12-08T14-03-22 (no colons, so it's a valid name everywhere)
+  const name = args || new Date().toISOString().slice(0, 19).replace(/:/g, "-");
+  const file = conversationPath(name);
+  try {
+    fs.mkdirSync(CONVERSATIONS_DIR, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(messages, null, 2) + "\n");
+    console.log(`saved ${messages.length} message(s) to ${file}`);
+  } catch (err) {
+    console.log(`could not save to ${file}: ${(err as Error).message}`);
+  }
+}
+
+function cmdLoad(args: string): void {
+  const file = args ? conversationPath(args) : latestConversation();
+  if (!file) {
+    console.log(`no saved conversations in ${CONVERSATIONS_DIR}`);
+    return;
+  }
+  let loaded: unknown;
+  try {
+    loaded = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    console.log(`could not load ${file}: ${(err as Error).message}`);
+    return;
+  }
+  if (!isMessageList(loaded)) {
+    console.log(`could not load ${file}: not a list of messages`);
+    return;
+  }
+  // `messages` is a const shared with the REPL loop, so replace its contents.
+  messages.length = 0;
+  messages.push(...loaded);
+  console.log(`loaded ${messages.length} message(s) from ${file}`);
+}
+
+// Every conversation lives in CONVERSATIONS_DIR: a name is reduced to its last
+// path segment (so "../x" can't escape the directory) and gets ".json" added.
+function conversationPath(name: string): string {
+  const base = path.basename(name);
+  return path.join(CONVERSATIONS_DIR, base.endsWith(".json") ? base : `${base}.json`);
+}
+
+// The most recently modified saved conversation, or undefined if there are none.
+function latestConversation(): string | undefined {
+  let files: string[];
+  try {
+    files = fs.readdirSync(CONVERSATIONS_DIR).filter((f) => f.endsWith(".json"));
+  } catch {
+    return undefined;
+  }
+  return files
+    .map((f) => path.join(CONVERSATIONS_DIR, f))
+    .map((p) => ({ p, mtime: fs.statSync(p).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime)[0]?.p;
+}
+
+// A shallow shape check, enough to reject the wrong file before it reaches
+// the provider; it doesn't validate every block field.
+function isMessageList(value: unknown): value is Message[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (m) =>
+        typeof m === "object" &&
+        m !== null &&
+        (m.role === "user" || m.role === "assistant") &&
+        Array.isArray(m.content) &&
+        m.content.every(
+          (b: unknown) =>
+            typeof b === "object" &&
+            b !== null &&
+            ["text", "toolUse", "toolResult"].includes((b as { type?: unknown }).type as string)
+        )
+    )
+  );
+}
+
+function cmdExit(): void {
+  process.exit(0);
+}
+
+function runCommand(line: string): boolean {
+  const rest = line.slice(1);
+  const space = rest.indexOf(" ");
+  const name = space === -1 ? rest : rest.slice(0, space);
+  const args = space === -1 ? "" : rest.slice(space + 1).trim();
+
+  const c = Object.hasOwn(commands, name) ? commands[name] : undefined;
+  if (!c) {
+    console.log(`unknown command: /${name} (try /help)`);
+    return true;
+  }
+  c.run(args);
+  return true;
 }
