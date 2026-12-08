@@ -10,15 +10,17 @@ import {
   Tool,
 } from "./provider.js";
 import { AntrophicProvider } from "./antrophic.js";
+import { MockProvider } from "./mock-provider.js";
 
 const messages: Message[] = [];
 const systemPrompt = `You are a coding assistant running in a terminal. You have three tools:
 bash, read_file, write_file. Be concise.`;
-const provider: Provider = new AntrophicProvider(
-  "claude-opus-4-7",
-  8192,
-  systemPrompt
-);
+// const provider: Provider = new AntrophicProvider(
+//   "claude-opus-4-7",
+//   8192,
+//   systemPrompt
+// );
+const provider: Provider = new MockProvider();
 
 const tools: Tool[] = [
   {
