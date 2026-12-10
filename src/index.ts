@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { stdin as input, stdout as output } from "node:process";
 import { Message } from "./providers/provider.js";
 import { Agent } from "./agent.js";
+import { AntrophicProvider } from "./providers/antrophic.js";
+import { SlidingWindow } from "./compactor/sliding-window.js";
+import { Summarize } from "./compactor/summarize.js";
 
 // <project root>/conversations, whether running from src/ (tsx) or dist/ (node).
 const CONVERSATIONS_DIR = path.resolve(
@@ -56,8 +59,15 @@ const commands: Record<
 
 // REPL loop: Read-Eval-Print-Loop
 const rl = readline.createInterface({ input, output, prompt: "> " });
-// const agent = new Agent("mock", rl);
-const agent = new Agent("antrophic", rl);
+const provider = new AntrophicProvider(
+  "claude-opus-4-7",
+  8192,
+  "You are a coding assistant running in a terminal. You have three tools: bash, read_file, write_file. Be concise."
+);
+// const provider = new MockProvider();
+// const compactor = new SlidingWindow(6);
+const compactor = new Summarize(provider, 0, 6);
+const agent = new Agent(provider, rl, compactor);
 rl.prompt();
 for await (const line of rl) {
   const userInput = line.trim();
@@ -147,14 +157,19 @@ function cmdLoad(args: string): void {
 // path segment (so "../x" can't escape the directory) and gets ".json" added.
 function conversationPath(name: string): string {
   const base = path.basename(name);
-  return path.join(CONVERSATIONS_DIR, base.endsWith(".json") ? base : `${base}.json`);
+  return path.join(
+    CONVERSATIONS_DIR,
+    base.endsWith(".json") ? base : `${base}.json`
+  );
 }
 
 // The most recently modified saved conversation, or undefined if there are none.
 function latestConversation(): string | undefined {
   let files: string[];
   try {
-    files = fs.readdirSync(CONVERSATIONS_DIR).filter((f) => f.endsWith(".json"));
+    files = fs
+      .readdirSync(CONVERSATIONS_DIR)
+      .filter((f) => f.endsWith(".json"));
   } catch {
     return undefined;
   }
@@ -179,7 +194,9 @@ function isMessageList(value: unknown): value is Message[] {
           (b: unknown) =>
             typeof b === "object" &&
             b !== null &&
-            ["text", "toolUse", "toolResult"].includes((b as { type?: unknown }).type as string)
+            ["text", "toolUse", "toolResult"].includes(
+              (b as { type?: unknown }).type as string
+            )
         )
     )
   );

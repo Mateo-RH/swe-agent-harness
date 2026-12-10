@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { MockProvider } from "./providers/mock-provider.js";
 import {
   BlockToolResult,
   BlockToolUse,
@@ -9,21 +8,19 @@ import {
 } from "./providers/provider.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Interface } from "node:readline";
-import { AntrophicProvider } from "./providers/antrophic.js";
+import { Compactor } from "./compactor/compactor.js";
+import { NonCompactation } from "./compactor/noncompactation.js";
 
 export class Agent {
   private _provider: Provider;
   private _tools: Tool[];
   private rl: Interface;
+  private compactor: Compactor;
 
-  constructor(providerType: "antrophic" | "mock", rl: Interface) {
+  constructor(provider: Provider, rl: Interface, compactor?: Compactor) {
     this.rl = rl;
-    const systemPrompt =
-      "You are a coding assistant running in a terminal. You have three tools: bash, read_file, write_file. Be concise.";
-    this._provider =
-      providerType === "antrophic"
-        ? new AntrophicProvider("claude-opus-4-7", 8192, systemPrompt)
-        : new MockProvider();
+    this.compactor = compactor ?? new NonCompactation();
+    this._provider = provider;
 
     this._tools = [
       {
@@ -98,6 +95,23 @@ export class Agent {
   //   (loop back to "call model")
   async agentLoop(messages: Message[]): Promise<void> {
     while (true) {
+      try {
+        const before = messages.length;
+        const compacted = await this.compactor.compact(messages);
+        if (compacted !== messages) {
+          messages.length = 0;
+          messages.push(...compacted);
+          console.log(
+            `[${this.compactor.constructor.name}] compacted ${before} → ${messages.length} messages`
+          );
+        }
+      } catch (err) {
+        console.log(
+          `[${this.compactor.constructor.name}] compaction error: ${
+            err instanceof Error ? err.message : err
+          } (continuing without)`
+        );
+      }
       const resp = await this._provider.send(messages, this._tools);
       messages.push({ role: "assistant", content: resp.content });
 
