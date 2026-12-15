@@ -8,18 +8,20 @@ import {
 } from "./providers/provider.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Interface } from "node:readline";
-import { Compactor } from "./compactor/compactor.js";
+import { Compactor, renderTranscript } from "./compactor/compactor.js";
 import { NonCompactation } from "./compactor/noncompactation.js";
 
 export class Agent {
   private _provider: Provider;
   private _tools: Tool[];
   private rl: Interface;
-  private compactor: Compactor;
+  private _compactor: Compactor;
+  // When on, compact() also prints the full before/after transcripts.
+  verbose = false;
 
   constructor(provider: Provider, rl: Interface, compactor?: Compactor) {
     this.rl = rl;
-    this.compactor = compactor ?? new NonCompactation();
+    this._compactor = compactor ?? new NonCompactation();
     this._provider = provider;
 
     this._tools = [
@@ -69,6 +71,36 @@ export class Agent {
     return this._provider;
   }
 
+  get compactor() {
+    return this._compactor;
+  }
+
+  // Runs `compactor` (the configured one by default) over `messages`, in
+  // place. Prints a one-line report when the conversation got shorter, plus
+  // the full before/after transcripts when verbose is on. Errors propagate.
+  async compact(
+    messages: Message[],
+    compactor: Compactor = this._compactor
+  ): Promise<{ before: number; after: number }> {
+    const before = messages.length;
+    const compacted = await compactor.compact(messages);
+    // Every compactor either shortens the list or leaves it as it was.
+    if (compacted.length === before) return { before, after: before };
+
+    const label = compactor.constructor.name;
+    console.log(`[${label}] compacted ${before} → ${compacted.length} messages`);
+    if (this.verbose) {
+      console.log(`--- before (${before} messages) ---`);
+      console.log(renderTranscript(messages));
+      console.log(`--- after (${compacted.length} messages) ---`);
+      console.log(renderTranscript(compacted));
+      console.log("---");
+    }
+    messages.length = 0;
+    messages.push(...compacted);
+    return { before, after: messages.length };
+  }
+
   // Runs one turn of the agent: keeps calling the model and executing the
   // tools it asks for until it replies without tool_use.
   //
@@ -96,15 +128,7 @@ export class Agent {
   async agentLoop(messages: Message[]): Promise<void> {
     while (true) {
       try {
-        const before = messages.length;
-        const compacted = await this.compactor.compact(messages);
-        if (compacted !== messages) {
-          messages.length = 0;
-          messages.push(...compacted);
-          console.log(
-            `[${this.compactor.constructor.name}] compacted ${before} → ${messages.length} messages`
-          );
-        }
+        await this.compact(messages);
       } catch (err) {
         console.log(
           `[${this.compactor.constructor.name}] compaction error: ${

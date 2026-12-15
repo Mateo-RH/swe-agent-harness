@@ -9,6 +9,8 @@ import { AntrophicProvider } from "./providers/antrophic.js";
 import { SlidingWindow } from "./compactor/sliding-window.js";
 import { Summarize } from "./compactor/summarize.js";
 import { LoggingCompactor } from "./compactor/logging.js";
+import { NonCompactation } from "./compactor/noncompactation.js";
+import { Compactor } from "./compactor/compactor.js";
 
 // <project root>/conversations, whether running from src/ (tsx) or dist/ (node).
 const CONVERSATIONS_DIR = path.resolve(
@@ -22,7 +24,7 @@ const commands: Record<
   {
     description: string;
     usage?: string;
-    run: (args: string) => void;
+    run: (args: string) => void | Promise<void>;
   }
 > = {
   help: {
@@ -52,6 +54,17 @@ const commands: Record<
     usage: "/load [name]",
     run: cmdLoad,
   },
+  compact: {
+    description:
+      "compact now: the configured strategy, or an ad-hoc sliding / summarize / none",
+    usage: "/compact [sliding|summarize|none]",
+    run: cmdCompact,
+  },
+  verbose: {
+    description: "toggle live before/after printing on compaction",
+    usage: "/verbose [on|off]",
+    run: cmdVerbose,
+  },
   exit: {
     description: "exit the harness",
     run: cmdExit,
@@ -67,8 +80,9 @@ const provider = new AntrophicProvider(
 );
 // const provider = new MockProvider();
 // const compactor = new SlidingWindow(6);
-const compactor = new LoggingCompactor(new Summarize(provider, 0, 6));
-const agent = new Agent(provider, rl, compactor);
+// const compactor = new LoggingCompactor(new Summarize(provider, 0, 6));
+// const agent = new Agent(provider, rl, compactor);
+const agent = new Agent(provider, rl);
 rl.prompt();
 for await (const line of rl) {
   const userInput = line.trim();
@@ -77,7 +91,7 @@ for await (const line of rl) {
     continue;
   }
   if (line.startsWith("/")) {
-    runCommand(userInput);
+    await runCommand(userInput);
     rl.prompt();
     continue;
   }
@@ -89,10 +103,12 @@ for await (const line of rl) {
 }
 
 function cmdHelp(): void {
-  for (const [name, c] of Object.entries(commands)) {
-    const usage = c.usage ?? `/${name}`;
-    console.log(`${usage.padEnd(16)} ${c.description}`);
-  }
+  const usages = Object.entries(commands).map(([name, c]) => ({
+    usage: c.usage ?? `/${name}`,
+    description: c.description,
+  }));
+  const width = Math.max(...usages.map((u) => u.usage.length));
+  for (const u of usages) console.log(`${u.usage.padEnd(width)}  ${u.description}`);
 }
 
 function cmdModel(args: string): void {
@@ -203,11 +219,49 @@ function isMessageList(value: unknown): value is Message[] {
   );
 }
 
+async function cmdCompact(args: string): Promise<void> {
+  // Ad-hoc strategies; with no argument it runs the agent's own. (Declared
+  // here, not at module level: the REPL loop above runs before module-level
+  // consts below it are initialized.)
+  const adHocCompactors: Record<string, () => Compactor> = {
+    sliding: () => new SlidingWindow(6),
+    // Threshold 0 so it always fires; keeps the last 6 messages verbatim.
+    summarize: () => new Summarize(provider, 0, 6),
+    none: () => new NonCompactation(),
+  };
+  let compactor: Compactor;
+  if (args === "") {
+    compactor = agent.compactor;
+  } else if (Object.hasOwn(adHocCompactors, args)) {
+    compactor = adHocCompactors[args]();
+  } else {
+    console.log("usage: /compact [sliding|summarize|none]");
+    return;
+  }
+  const label = compactor.constructor.name;
+  try {
+    const { before, after } = await agent.compact(messages, compactor);
+    if (before === after) console.log(`[${label}] nothing to compact (${before} messages)`);
+  } catch (err) {
+    console.log(`[${label}] compaction error: ${(err as Error).message}`);
+  }
+}
+
+function cmdVerbose(args: string): void {
+  if (args === "") agent.verbose = !agent.verbose;
+  else if (args === "on" || args === "off") agent.verbose = args === "on";
+  else {
+    console.log("usage: /verbose [on|off]");
+    return;
+  }
+  console.log(`verbose compaction: ${agent.verbose ? "on" : "off"}`);
+}
+
 function cmdExit(): void {
   process.exit(0);
 }
 
-function runCommand(line: string): boolean {
+async function runCommand(line: string): Promise<void> {
   const rest = line.slice(1);
   const space = rest.indexOf(" ");
   const name = space === -1 ? rest : rest.slice(0, space);
@@ -216,8 +270,7 @@ function runCommand(line: string): boolean {
   const c = Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (!c) {
     console.log(`unknown command: /${name} (try /help)`);
-    return true;
+    return;
   }
-  c.run(args);
-  return true;
+  await c.run(args);
 }
