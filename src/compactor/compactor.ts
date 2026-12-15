@@ -17,3 +17,37 @@ export function safeSplitPoint(messages: Message[], desired: number): number {
   }
   return 0;
 }
+
+export function renderTranscript(
+  messages: Message[],
+  maxToolResult = 2000
+): string {
+  const lines: string[] = [];
+  for (const m of messages) {
+    for (const b of m.content) {
+      switch (b.type) {
+        case "text":
+          lines.push(`${m.role}: ${b.text}`);
+          break;
+        case "toolUse":
+          lines.push(
+            `${m.role}: [called ${b.toolName} with ${JSON.stringify(
+              b.toolInput
+            )}]`
+          );
+          break;
+        case "toolResult": {
+          const r =
+            b.toolResult.length > maxToolResult
+              ? b.toolResult.slice(0, maxToolResult) + "…[truncated]"
+              : b.toolResult;
+          lines.push(
+            `${m.role}: [tool result${b.isError ? " (error)" : ""}: ${r}]`
+          );
+          break;
+        }
+      }
+    }
+  }
+  return lines.join("\n");
+}

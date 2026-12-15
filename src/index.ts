@@ -8,6 +8,7 @@ import { Agent } from "./agent.js";
 import { AntrophicProvider } from "./providers/antrophic.js";
 import { SlidingWindow } from "./compactor/sliding-window.js";
 import { Summarize } from "./compactor/summarize.js";
+import { LoggingCompactor } from "./compactor/logging.js";
 
 // <project root>/conversations, whether running from src/ (tsx) or dist/ (node).
 const CONVERSATIONS_DIR = path.resolve(
@@ -66,7 +67,7 @@ const provider = new AntrophicProvider(
 );
 // const provider = new MockProvider();
 // const compactor = new SlidingWindow(6);
-const compactor = new Summarize(provider, 0, 6);
+const compactor = new LoggingCompactor(new Summarize(provider, 0, 6));
 const agent = new Agent(provider, rl, compactor);
 rl.prompt();
 for await (const line of rl) {

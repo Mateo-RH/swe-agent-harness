@@ -1,5 +1,5 @@
 import { Message, Provider } from "../providers/provider.js";
-import { Compactor, safeSplitPoint } from "./compactor.js";
+import { Compactor, renderTranscript, safeSplitPoint } from "./compactor.js";
 
 const DEFAULT_INSTRUCTIONS =
   "Summarize the following conversation concisely. Preserve facts, decisions, " +
@@ -28,7 +28,7 @@ export class Summarize implements Compactor {
           content: [
             {
               type: "text",
-              text: `${DEFAULT_INSTRUCTIONS}\n\n${this.renderTranscript(old)}`,
+              text: `${DEFAULT_INSTRUCTIONS}\n\n${renderTranscript(old)}`,
             },
           ],
         },
@@ -60,37 +60,5 @@ export class Summarize implements Compactor {
       },
       ...rest,
     ];
-  }
-
-  private renderTranscript(messages: Message[]): string {
-    const maxToolResult = 2000;
-    const lines: string[] = [];
-    for (const m of messages) {
-      for (const b of m.content) {
-        switch (b.type) {
-          case "text":
-            lines.push(`${m.role}: ${b.text}`);
-            break;
-          case "toolUse":
-            lines.push(
-              `${m.role}: [called ${b.toolName} with ${JSON.stringify(
-                b.toolInput
-              )}]`
-            );
-            break;
-          case "toolResult": {
-            const r =
-              b.toolResult.length > maxToolResult
-                ? b.toolResult.slice(0, maxToolResult) + "…[truncated]"
-                : b.toolResult;
-            lines.push(
-              `${m.role}: [tool result${b.isError ? " (error)" : ""}: ${r}]`
-            );
-            break;
-          }
-        }
-      }
-    }
-    return lines.join("\n");
   }
 }
