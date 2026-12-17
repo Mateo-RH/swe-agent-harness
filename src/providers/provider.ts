@@ -1,7 +1,7 @@
 export interface Provider {
   model: string;
   readonly availableModels?: string[];
-  send: (messages: Message[], tools: Tool[]) => Promise<Response>;
+  send: (messages: Message[], tools: ToolDef[]) => Promise<Response>;
 }
 
 export type Message = {
@@ -9,7 +9,7 @@ export type Message = {
   content: Array<BlockText | BlockToolUse | BlockToolResult>;
 };
 
-export type Tool = {
+export type ToolDef = {
   name: string;
   description: string;
   inputSchema: Record<string, any>;

@@ -1,6 +1,6 @@
-import { Message, Provider, Response, Tool } from "./provider.js";
+import { Message, Provider, Response, ToolDef } from "./provider.js";
 
-export type MockCall = { messages: Message[]; tools: Tool[] };
+export type MockCall = { messages: Message[]; tools: ToolDef[] };
 
 // A Provider that never touches the network.
 //
@@ -29,7 +29,7 @@ export class MockProvider implements Provider {
     this._model = model;
   }
 
-  async send(messages: Message[], tools: Tool[]): Promise<Response> {
+  async send(messages: Message[], tools: ToolDef[]): Promise<Response> {
     this.calls.push({ messages: structuredClone(messages), tools });
 
     if (this.script) {

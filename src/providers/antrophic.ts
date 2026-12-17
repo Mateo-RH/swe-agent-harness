@@ -1,5 +1,5 @@
 import { Model } from "@anthropic-ai/sdk/resources";
-import { Message, Provider, Response, Tool } from "./provider.js";
+import { Message, Provider, Response, ToolDef } from "./provider.js";
 import Anthropic from "@anthropic-ai/sdk";
 
 export class AntrophicProvider implements Provider {
@@ -28,7 +28,7 @@ export class AntrophicProvider implements Provider {
     if (this.availableModels.includes(model)) this._model = model;
   }
 
-  async send(messages: Message[], tools: Tool[]): Promise<Response> {
+  async send(messages: Message[], tools: ToolDef[]): Promise<Response> {
     const resp = await this.client.messages.create({
       model: this._model,
       max_tokens: this.maxTokens,
@@ -85,7 +85,7 @@ export class AntrophicProvider implements Provider {
     }));
   }
 
-  private toTools(tools: Tool[]): Anthropic.Tool[] {
+  private toTools(tools: ToolDef[]): Anthropic.Tool[] {
     return tools.map((t) => ({
       name: t.name,
       description: t.description,

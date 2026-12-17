@@ -76,7 +76,7 @@ const rl = readline.createInterface({ input, output, prompt: "> " });
 const provider = new AntrophicProvider(
   "claude-opus-4-7",
   8192,
-  "You are a coding assistant running in a terminal. You have three tools: bash, read_file, write_file. Be concise."
+  "You are a coding assistant running in a terminal. Use the tools you are given. Be concise."
 );
 // const provider = new MockProvider();
 // const compactor = new SlidingWindow(6);
