@@ -1,6 +1,10 @@
 import { ExecException, execFile } from "node:child_process";
 import type { Tool, ToolResult } from "./registry.js";
 
+// A command that runs longer than this is killed, so a hung or never-ending
+// command (a dev server, `tail -f`) can't block the agent loop forever.
+const TIMEOUT_MS = 120_000;
+
 export class BashTool implements Tool {
   readonly definition = {
     name: "bash",
@@ -20,10 +24,16 @@ export class BashTool implements Tool {
       const child = execFile(
         "sh",
         ["-c", `exec 2>&1\n${command}`],
-        { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+        { encoding: "utf8", maxBuffer: 10 * 1024 * 1024, timeout: TIMEOUT_MS },
         (err: ExecException | null, stdout: string) => {
           const out = stdout ?? "";
           if (!err) return resolve([out, false]);
+          // `killed` is only set when Node itself killed it: our timeout.
+          if (err.killed)
+            return resolve([
+              `${out}\n[exit error: timed out after ${TIMEOUT_MS / 1000}s]`,
+              true,
+            ]);
           if (typeof err.code === "number")
             return resolve([
               `${out}\n[exit error: exit status ${err.code}]`,

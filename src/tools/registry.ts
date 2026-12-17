@@ -11,7 +11,13 @@ export class ToolRegistry {
   private tools = new Map<string, Tool>();
 
   register(tool: Tool) {
-    this.tools.set(tool.definition.name, tool);
+    const { name } = tool.definition;
+    const existing = this.tools.get(name);
+    if (existing)
+      throw new Error(
+        `duplicate tool name "${name}": ${tool.constructor.name} clashes with ${existing.constructor.name}`
+      );
+    this.tools.set(name, tool);
   }
 
   definitions() {
