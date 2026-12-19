@@ -1,4 +1,4 @@
-import { Message } from "../providers/provider.js";
+import { Message } from "../api/types.js";
 import { Compactor } from "./compactor.js";
 
 export class NonCompactation implements Compactor {

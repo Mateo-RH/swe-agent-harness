@@ -1,5 +1,6 @@
 import { Model } from "@anthropic-ai/sdk/resources";
-import { Message, Provider, Response, ToolDef } from "./provider.js";
+import { Message, Response, ToolDef } from "../api/types.js";
+import { Provider } from "./provider.js";
 import Anthropic from "@anthropic-ai/sdk";
 
 export class AntrophicProvider implements Provider {

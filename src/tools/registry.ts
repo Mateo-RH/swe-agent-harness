@@ -1,4 +1,4 @@
-import { ToolDef } from "../providers/provider.js";
+import { ToolDef } from "../api/types.js";
 
 export type ToolResult = Promise<[string, boolean]>; // [output, isError]
 

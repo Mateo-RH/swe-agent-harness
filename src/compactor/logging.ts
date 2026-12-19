@@ -1,7 +1,7 @@
 // Wraps any Compactor and appends a before/after entry to a file
 
 import { appendFileSync } from "node:fs";
-import { Message } from "../providers/provider.js";
+import { Message } from "../api/types.js";
 import { Compactor, renderTranscript } from "./compactor.js";
 
 // every time the wrapped compactor actually shortens the conversation.

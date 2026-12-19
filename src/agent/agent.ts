@@ -1,23 +1,20 @@
-import {
-  BlockToolResult,
-  BlockToolUse,
-  Message,
-  Provider,
-} from "./providers/provider.js";
 import type { Interface } from "node:readline";
-import { Compactor, renderTranscript } from "./compactor/compactor.js";
-import { NonCompactation } from "./compactor/noncompactation.js";
-import { ToolRegistry, ToolResult } from "./tools/registry.js";
-import { defaultRegistry } from "./tools/index.js";
+import { BlockToolResult, BlockToolUse, Message } from "../api/types.js";
+import { Provider } from "../providers/provider.js";
+import { Compactor, renderTranscript } from "../compactor/compactor.js";
+import { NonCompactation } from "../compactor/noncompactation.js";
+import { ToolRegistry, ToolResult } from "../tools/registry.js";
+import { defaultRegistry } from "../tools/index.js";
 
 export class Agent {
   verbose = false; // When on, compact() also prints the full before/after transcripts.
 
   constructor(
     private _provider: Provider,
-    private rl: Interface,
+    private _rl: Interface,
     private _compactor: Compactor = new NonCompactation(),
-    private _toolRegistry: ToolRegistry = defaultRegistry
+    private _toolRegistry: ToolRegistry = defaultRegistry,
+    private _messages: Message[] = []
   ) {}
 
   get tools() {
@@ -32,15 +29,18 @@ export class Agent {
     return this._compactor;
   }
 
-  // Runs `compactor` (the configured one by default) over `messages`, in
+  get messages() {
+    return this._messages;
+  }
+
+  // Runs `compactor` (the configured one by default) over the conversation, in
   // place. Prints a one-line report when the conversation got shorter, plus
   // the full before/after transcripts when verbose is on. Errors propagate.
   async compact(
-    messages: Message[],
     compactor: Compactor = this._compactor
   ): Promise<{ before: number; after: number }> {
-    const before = messages.length;
-    const compacted = await compactor.compact(messages);
+    const before = this._messages.length;
+    const compacted = await compactor.compact(this._messages);
     // Every compactor either shortens the list or leaves it as it was.
     if (compacted.length === before) return { before, after: before };
 
@@ -50,14 +50,14 @@ export class Agent {
     );
     if (this.verbose) {
       console.log(`--- before (${before} messages) ---`);
-      console.log(renderTranscript(messages));
+      console.log(renderTranscript(this._messages));
       console.log(`--- after (${compacted.length} messages) ---`);
       console.log(renderTranscript(compacted));
       console.log("---");
     }
-    messages.length = 0;
-    messages.push(...compacted);
-    return { before, after: messages.length };
+    this._messages.length = 0;
+    this._messages.push(...compacted);
+    return { before, after: this._messages.length };
   }
 
   // Runs one turn of the agent: keeps calling the model and executing the
@@ -84,10 +84,10 @@ export class Agent {
   //       │
   //       ▼
   //   (loop back to "call model")
-  async agentLoop(messages: Message[]): Promise<void> {
+  async agentLoop(): Promise<void> {
     while (true) {
       try {
-        await this.compact(messages);
+        await this.compact();
       } catch (err) {
         console.log(
           `[${this.compactor.constructor.name}] compaction error: ${
@@ -95,8 +95,8 @@ export class Agent {
           } (continuing without)`
         );
       }
-      const resp = await this._provider.send(messages, this.tools);
-      messages.push({ role: "assistant", content: resp.content });
+      const resp = await this._provider.send(this._messages, this.tools);
+      this._messages.push({ role: "assistant", content: resp.content });
 
       const toolResults: BlockToolResult[] = [];
       for (const block of resp.content) {
@@ -127,7 +127,7 @@ export class Agent {
       // Looping anyway would send an empty user message.
       if (!resp.awaitingToolResults) return;
 
-      messages.push({ role: "user", content: toolResults });
+      this._messages.push({ role: "user", content: toolResults });
     }
   }
 
@@ -139,7 +139,7 @@ export class Agent {
 
   private confirm(): Promise<boolean> {
     return new Promise((resolve) => {
-      this.rl.question("Allow? [y/N] ", (answer) => {
+      this._rl.question("Allow? [y/N] ", (answer) => {
         resolve(/^y(es)?$/i.test(answer.trim()));
       });
     });

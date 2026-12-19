@@ -1,4 +1,4 @@
-import { Message } from "../providers/provider.js";
+import { Message } from "../api/types.js";
 
 export interface Compactor {
   compact: (messages: Message[]) => Promise<Message[]>;

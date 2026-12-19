@@ -1,4 +1,4 @@
-import { Message } from "../providers/provider.js";
+import { Message } from "../api/types.js";
 import { Compactor, safeSplitPoint } from "./compactor.js";
 
 export class SlidingWindow implements Compactor {

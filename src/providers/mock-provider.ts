@@ -1,4 +1,5 @@
-import { Message, Provider, Response, ToolDef } from "./provider.js";
+import { Message, Response, ToolDef } from "../api/types.js";
+import { Provider } from "./provider.js";
 
 export type MockCall = { messages: Message[]; tools: ToolDef[] };
 

@@ -1,4 +1,5 @@
-import { Message, Provider } from "../providers/provider.js";
+import { Message } from "../api/types.js";
+import { Provider } from "../providers/provider.js";
 import { Compactor, renderTranscript, safeSplitPoint } from "./compactor.js";
 
 const DEFAULT_INSTRUCTIONS =
