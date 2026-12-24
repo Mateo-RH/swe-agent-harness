@@ -92,7 +92,7 @@ function cmdModel(agent: Agent, args: string): void {
 }
 
 function cmdClear(agent: Agent): void {
-  agent.messages.length = 0;
+  agent.clearMessages();
   console.log("conversation cleared");
 }
 

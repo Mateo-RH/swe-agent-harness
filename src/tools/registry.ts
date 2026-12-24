@@ -20,6 +20,18 @@ export class ToolRegistry {
     this.tools.set(name, tool);
   }
 
+  // A new registry with only the named tools, e.g. to give a subagent fewer
+  // tools than its parent. Throws on unknown names, so typos don't go unnoticed.
+  subset(...names: string[]): ToolRegistry {
+    const subset = new ToolRegistry();
+    for (const name of names) {
+      const tool = this.tools.get(name);
+      if (!tool) throw new Error(`unknown tool: ${name}`);
+      subset.register(tool);
+    }
+    return subset;
+  }
+
   definitions() {
     return [...this.tools.values()]
       .map((t) => t.definition)

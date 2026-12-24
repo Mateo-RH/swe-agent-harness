@@ -1,21 +1,71 @@
-import type { Interface } from "node:readline";
 import { BlockToolResult, BlockToolUse, Message } from "../api/types.js";
 import { Provider } from "../providers/provider.js";
 import { Compactor, renderTranscript } from "../compactor/compactor.js";
 import { NonCompactation } from "../compactor/noncompactation.js";
 import { ToolRegistry, ToolResult } from "../tools/registry.js";
 import { defaultRegistry } from "../tools/index.js";
+import { AntrophicProvider } from "../providers/antrophic.js";
+import { MockProvider } from "../providers/mock-provider.js";
+
+const DEFAULT_SYSTEM =
+  "You are a coding assistant running in a terminal. Use the tools you are given. Be concise.";
+
+export type ProviderType = "claude" | "mock";
+
+export interface AgentOptions {
+  providerType: ProviderType;
+  confirm?: (() => Promise<boolean>) | null; // When null, tools run without asking.
+  compactor?: Compactor;
+  toolRegistry?: ToolRegistry;
+  messages?: Message[];
+  name?: string;
+  quiet?: boolean; // Hides the assistant's text; tool calls are still printed.
+  logPrefix?: string; // Prepended to every line the agent logs.
+  verbose?: boolean;
+  system?: string;
+  maxTurns?: number; // Max model calls per loop(); going over it throws.
+}
 
 export class Agent {
-  verbose = false; // When on, compact() also prints the full before/after transcripts.
+  verbose: boolean; // When on, compact() also prints the full before/after transcripts.
 
-  constructor(
-    private _provider: Provider,
-    private _rl: Interface,
-    private _compactor: Compactor = new NonCompactation(),
-    private _toolRegistry: ToolRegistry = defaultRegistry,
-    private _messages: Message[] = []
-  ) {}
+  private _provider: Provider;
+  private _confirm: (() => Promise<boolean>) | null;
+  private _compactor: Compactor;
+  private _toolRegistry: ToolRegistry;
+  private _messages: Message[];
+  private _name: string;
+  private _quiet: boolean;
+  private _logPrefix: string;
+  private _maxTurns: number;
+
+  constructor({
+    providerType,
+    confirm = null,
+    compactor = new NonCompactation(),
+    toolRegistry = defaultRegistry,
+    messages = [],
+    name = "",
+    quiet = false,
+    logPrefix = "",
+    verbose = false,
+    system = DEFAULT_SYSTEM,
+    maxTurns = 20,
+  }: AgentOptions) {
+    this._provider =
+      providerType === "claude"
+        ? new AntrophicProvider("claude-opus-4-7", 8192, system)
+        : new MockProvider();
+    this._confirm = confirm;
+    this._compactor = compactor;
+    this._toolRegistry = toolRegistry;
+    this._messages = messages;
+    this._name = name;
+    this._quiet = quiet;
+    this._logPrefix = logPrefix;
+    this._maxTurns = maxTurns;
+    this.verbose = verbose;
+  }
 
   get tools() {
     return this._toolRegistry.definitions();
@@ -33,35 +83,21 @@ export class Agent {
     return this._messages;
   }
 
-  // Runs `compactor` (the configured one by default) over the conversation, in
-  // place. Prints a one-line report when the conversation got shorter, plus
-  // the full before/after transcripts when verbose is on. Errors propagate.
-  async compact(
-    compactor: Compactor = this._compactor
-  ): Promise<{ before: number; after: number }> {
-    const before = this._messages.length;
-    const compacted = await compactor.compact(this._messages);
-    // Every compactor either shortens the list or leaves it as it was.
-    if (compacted.length === before) return { before, after: before };
-
-    const label = compactor.constructor.name;
-    console.log(
-      `[${label}] compacted ${before} → ${compacted.length} messages`
-    );
-    if (this.verbose) {
-      console.log(`--- before (${before} messages) ---`);
-      console.log(renderTranscript(this._messages));
-      console.log(`--- after (${compacted.length} messages) ---`);
-      console.log(renderTranscript(compacted));
-      console.log("---");
-    }
+  clearMessages() {
     this._messages.length = 0;
-    this._messages.push(...compacted);
-    return { before, after: this._messages.length };
+  }
+
+  send(prompt: string) {
+    this.messages.push({
+      role: "user",
+      content: [{ type: "text", text: prompt }],
+    });
+    return this.loop();
   }
 
   // Runs one turn of the agent: keeps calling the model and executing the
-  // tools it asks for until it replies without tool_use.
+  // tools it asks for until it replies without tool_use. Returns the text of
+  // that last reply. Throws if that takes more than maxTurns model calls.
   //
   //   [your input]
   //       │
@@ -84,12 +120,12 @@ export class Agent {
   //       │
   //       ▼
   //   (loop back to "call model")
-  async agentLoop(): Promise<void> {
-    while (true) {
+  async loop(): Promise<string> {
+    for (let turn = 0; turn < this._maxTurns; turn++) {
       try {
         await this.compact();
       } catch (err) {
-        console.log(
+        this.log(
           `[${this.compactor.constructor.name}] compaction error: ${
             err instanceof Error ? err.message : err
           } (continuing without)`
@@ -102,7 +138,7 @@ export class Agent {
       for (const block of resp.content) {
         switch (block.type) {
           case "text":
-            console.log(block.text);
+            if (!this._quiet) this.log(block.text);
             break;
           case "toolUse": {
             //Alternatively, we could use the confirm per tool
@@ -125,23 +161,53 @@ export class Agent {
       // Anything else (end_turn, max_tokens, refusal, ...) ends the turn:
       // the model has finished, or calling it again wouldn't help.
       // Looping anyway would send an empty user message.
-      if (!resp.awaitingToolResults) return;
+      if (!resp.awaitingToolResults) {
+        return resp.content
+          .flatMap((block) => (block.type === "text" ? [block.text] : []))
+          .join("\n");
+      }
 
       this._messages.push({ role: "user", content: toolResults });
     }
+    throw new Error(`max turns (${this._maxTurns}) reached`);
+  }
+
+  private log(text: string) {
+    console.log(text.replace(/^/gm, this._logPrefix));
+  }
+
+  // Runs `compactor` (the configured one by default) over the conversation, in
+  // place. Prints a one-line report when the conversation got shorter, plus
+  // the full before/after transcripts when verbose is on. Errors propagate.
+  async compact(
+    compactor: Compactor = this._compactor
+  ): Promise<{ before: number; after: number }> {
+    const before = this._messages.length;
+    const compacted = await compactor.compact(this._messages);
+    // Every compactor either shortens the list or leaves it as it was.
+    if (compacted.length === before) return { before, after: before };
+
+    const label = compactor.constructor.name;
+    this.log(
+      `[${label}] compacted ${before} → ${compacted.length} messages`
+    );
+    if (this.verbose) {
+      console.log(`--- before (${before} messages) ---`);
+      console.log(renderTranscript(this._messages));
+      console.log(`--- after (${compacted.length} messages) ---`);
+      console.log(renderTranscript(compacted));
+      console.log("---");
+    }
+    this._messages.length = 0;
+    this._messages.push(...compacted);
+    return { before, after: this._messages.length };
   }
 
   async executeTool({ toolName, toolInput }: BlockToolUse): ToolResult {
-    console.log(`[tool] ${toolName} ${JSON.stringify(toolInput)}`);
-    if (!(await this.confirm())) return ["user denied this tool call", true];
+    this.log(`[tool] ${toolName} ${JSON.stringify(toolInput)}`);
+    if (this._confirm && !(await this._confirm())) {
+      return ["user denied this tool call", true];
+    }
     return this._toolRegistry.execute(toolName, toolInput);
-  }
-
-  private confirm(): Promise<boolean> {
-    return new Promise((resolve) => {
-      this._rl.question("Allow? [y/N] ", (answer) => {
-        resolve(/^y(es)?$/i.test(answer.trim()));
-      });
-    });
   }
 }
