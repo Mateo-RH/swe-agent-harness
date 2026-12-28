@@ -21,7 +21,6 @@ export interface AgentOptions {
   name?: string;
   quiet?: boolean; // Hides the assistant's text; tool calls are still printed.
   logPrefix?: string; // Prepended to every line the agent logs.
-  verbose?: boolean;
   system?: string;
   maxTurns?: number; // Max model calls per loop(); going over it throws.
 }
@@ -172,9 +171,7 @@ export class Agent {
     console.log(text.replace(/^/gm, this._logPrefix));
   }
 
-  // Runs `compactor` (the configured one by default) over the conversation, in
-  // place. Prints a one-line report when the conversation got shorter, plus
-  // the full before/after transcripts when verbose is on. Errors propagate.
+  // Runs `compactor` (the configured one by default) over the conversation, in place
   async compact(
     compactor: Compactor = this._compactor
   ): Promise<{ before: number; after: number }> {
