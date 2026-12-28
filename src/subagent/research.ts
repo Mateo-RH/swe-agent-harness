@@ -12,6 +12,7 @@ export class Research implements Subagent {
   constructor(
     private _providerType: ProviderType,
     private _toolRegistry: ToolRegistry,
+    private _confirm: () => Promise<boolean>,
     private _name = "research"
   ) {}
 
@@ -31,12 +32,12 @@ export class Research implements Subagent {
   run(task: string) {
     const agent = new Agent({
       providerType: this._providerType,
+      confirm: this._confirm,
       quiet: true,
       logPrefix: "  ↳ ",
       name: this._name,
       maxTurns: 10,
       system: SYSTEM,
-      confirm,
       toolRegistry: this._toolRegistry,
     });
     return agent.send(task);

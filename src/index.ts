@@ -24,10 +24,12 @@ const confirm = (): Promise<boolean> =>
   });
 
 // Subagents are registered here, not in tools/index.ts: they depend on Agent,
-// which itself imports the default registry. Without a confirm they
-// run their tools without asking, so then only give them read-only ones.
+// which itself imports the default registry. They share the REPL's confirm, so
+// their tool calls need approval too.
 defaultRegistry.register(
-  new DelegateTool(new Research("claude", defaultRegistry.subset("read_file")))
+  new DelegateTool(
+    new Research("claude", defaultRegistry.subset("read_file"), confirm)
+  )
 );
 defaultRegistry.register(
   new DelegateTool(

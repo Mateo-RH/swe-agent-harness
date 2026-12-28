@@ -13,7 +13,6 @@ export class CodeReview implements Subagent {
   constructor(
     private _providerType: ProviderType,
     private _toolRegistry: ToolRegistry,
-    // Required, unlike in Research: with bash, every tool call needs approval.
     private _confirm: () => Promise<boolean>,
     private _name = "code_review"
   ) {}

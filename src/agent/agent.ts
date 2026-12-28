@@ -27,8 +27,6 @@ export interface AgentOptions {
 }
 
 export class Agent {
-  verbose: boolean; // When on, compact() also prints the full before/after transcripts.
-
   private _provider: Provider;
   private _confirm: (() => Promise<boolean>) | null;
   private _compactor: Compactor;
@@ -48,7 +46,6 @@ export class Agent {
     name = "",
     quiet = false,
     logPrefix = "",
-    verbose = false,
     system = DEFAULT_SYSTEM,
     maxTurns = 20,
   }: AgentOptions) {
@@ -64,7 +61,6 @@ export class Agent {
     this._quiet = quiet;
     this._logPrefix = logPrefix;
     this._maxTurns = maxTurns;
-    this.verbose = verbose;
   }
 
   get tools() {
@@ -188,16 +184,12 @@ export class Agent {
     if (compacted.length === before) return { before, after: before };
 
     const label = compactor.constructor.name;
-    this.log(
-      `[${label}] compacted ${before} → ${compacted.length} messages`
-    );
-    if (this.verbose) {
-      console.log(`--- before (${before} messages) ---`);
-      console.log(renderTranscript(this._messages));
-      console.log(`--- after (${compacted.length} messages) ---`);
-      console.log(renderTranscript(compacted));
-      console.log("---");
-    }
+    this.log(`[${label}] compacted ${before} → ${compacted.length} messages`);
+    console.log(`--- before (${before} messages) ---`);
+    console.log(renderTranscript(this._messages));
+    console.log(`--- after (${compacted.length} messages) ---`);
+    console.log(renderTranscript(compacted));
+    console.log("---");
     this._messages.length = 0;
     this._messages.push(...compacted);
     return { before, after: this._messages.length };

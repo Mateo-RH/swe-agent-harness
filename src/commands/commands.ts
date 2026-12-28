@@ -58,11 +58,6 @@ const commands: Record<
     usage: "/compact [sliding|summarize|none]",
     run: cmdCompact,
   },
-  verbose: {
-    description: "toggle live before/after printing on compaction",
-    usage: "/verbose [on|off]",
-    run: cmdVerbose,
-  },
   exit: {
     description: "exit the harness",
     run: cmdExit,
@@ -212,16 +207,6 @@ async function cmdCompact(agent: Agent, args: string): Promise<void> {
   } catch (err) {
     console.log(`[${label}] compaction error: ${(err as Error).message}`);
   }
-}
-
-function cmdVerbose(agent: Agent, args: string): void {
-  if (args === "") agent.verbose = !agent.verbose;
-  else if (args === "on" || args === "off") agent.verbose = args === "on";
-  else {
-    console.log("usage: /verbose [on|off]");
-    return;
-  }
-  console.log(`verbose compaction: ${agent.verbose ? "on" : "off"}`);
 }
 
 function cmdExit(_agent: Agent): void {
